@@ -1,0 +1,47 @@
+# Secrets and environment configs
+.env
+backend/.env
+*.env.local
+
+# Virtual environments
+venv/
+.venv/
+backend/venv/
+env/
+ENV/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+repoship.db
+backend/repoship.db
+
+# Cloned workspaces
+workspace/
+backend/workspace/
+
+# Python cache & artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Node & Frontend
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+.eslintcache
+
+# OS and Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

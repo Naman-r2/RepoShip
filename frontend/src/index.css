@@ -1,0 +1,82 @@
+:root {
+  --bg-base: #080b11;
+  --bg-surface: #0f1420;
+  --bg-surface-elevated: #161d2d;
+  --bg-surface-hover: #1c2538;
+  --bg-input: #0b0f17;
+
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-default: rgba(255, 255, 255, 0.12);
+  --border-focus: #38bdf8;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-tertiary: #64748b;
+
+  --primary: #0284c7;
+  --primary-hover: #0369a1;
+  --primary-glow: rgba(2, 132, 199, 0.25);
+
+  --badge-queued-bg: rgba(245, 158, 11, 0.12);
+  --badge-queued-text: #fbbf24;
+  --badge-queued-border: rgba(245, 158, 11, 0.25);
+
+  --badge-running-bg: rgba(56, 189, 248, 0.12);
+  --badge-running-text: #38bdf8;
+  --badge-running-border: rgba(56, 189, 248, 0.25);
+
+  --badge-success-bg: rgba(16, 185, 129, 0.12);
+  --badge-success-text: #34d399;
+  --badge-success-border: rgba(16, 185, 129, 0.25);
+
+  --badge-failed-bg: rgba(244, 63, 94, 0.12);
+  --badge-failed-text: #fb7185;
+  --badge-failed-border: rgba(244, 63, 94, 0.25);
+
+  --terminal-bg: #05070c;
+  --terminal-border: rgba(255, 255, 255, 0.08);
+  --terminal-text: #e2e8f0;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+}
+
+code, pre {
+  font-family: 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
+}
+
+button {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* Custom modern scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
