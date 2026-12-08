@@ -1,193 +1,146 @@
-# RepoShip ⚡
+# RepoShip
 
-> **Autonomous AI-Powered Docker Engine** — Paste any public GitHub repository URL, and watch an AI agent detect the stack, write a production Dockerfile, build it locally with Docker, self-heal compile errors, run detached smoke tests, perform Trivy security scans, and provide ready-to-run terminal commands.
+RepoShip takes a public GitHub repository URL and tries to containerize it without human help. It clones the repo, detects the stack, asks a Groq-hosted LLM to write a Dockerfile, builds it with the local Docker daemon, and if the build fails it feeds the error back to the LLM and retries. A successful build is followed by a short smoke test and an optional Trivy vulnerability scan. A React dashboard shows the live log, every attempt, the final Dockerfile and a ready-to-paste `docker run` command.
 
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-18+-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![Docker](https://img.shields.io/badge/Docker-Engine%20SDK-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Groq](https://img.shields.io/badge/LLM-Groq%20Cloud-F05A28)](https://groq.com/)
-[![Trivy](https://img.shields.io/badge/Security-Trivy-1904DA)](https://trivy.dev/)
-[![Tests](https://img.shields.io/badge/Tests-19%20Passing-brightgreen)](https://docs.pytest.org/)
+## What it does
 
----
+- **Stack detection** from manifest files and file extensions: Python, Node.js, Go, Rust, Java, Ruby, PHP, .NET, C/C++ and static sites, with a `generic` fallback so unknown stacks are still attempted.
+- **Dockerfile generation** through the Groq chat API in JSON mode. The system prompt asks for a pinned slim/alpine base image, dependency-first layer ordering, a non-root user and an `EXPOSE`d port.
+- **Build and repair loop**: up to 3 attempts. On a failed `docker build`, the last 40 lines of build output go back to the LLM together with the previous Dockerfile.
+- **Smoke test**: runs the built image detached for 6 seconds, records whether the container is still running and its last 10 log lines, then removes the container. The result is informational and never fails the job.
+- **Security scan**: if `trivy` is on the host PATH, counts HIGH and CRITICAL findings for the image. Otherwise the job reports "scanner not installed".
+- **Dashboard**: job status, per-attempt Dockerfiles and error tails, image size, build time, a copyable `docker run` command (port taken from the Dockerfile's `EXPOSE`), and a button that removes the job's containers and image.
 
-## 🚀 Features
-
-- **Multi-Stack Auto Detection**: Automatically detects Python, Node.js, Go, Rust, Java, Ruby, PHP, .NET, C/C++, and Static Web applications.
-- **AI-Powered Dockerfile Generation**: Prompts ultra-fast Groq LLMs (`openai/gpt-oss-120b`, `llama-3.3-70b`, `qwen`, etc.) to write production-grade Dockerfiles with pinned slim/alpine bases, non-root users, layer caching, and exposed ports.
-- **Autonomous Self-Healing Build Loop**: If `docker build` fails (e.g. missing native compilation headers like `gcc` or `libpq-dev`), RepoShip captures the exact 40-line build error tail, feeds it back to the LLM, and repairs the Dockerfile automatically (up to 3 attempts).
-- **Detached Smoke Testing**: Starts the newly built container for 6 seconds, checks whether it stays alive or exits, and logs the first 10 lines of container output without failing the build.
-- **Automated Security Scanning**: Automatically executes host `trivy` scans to report High and Critical CVE vulnerability counts directly in the dashboard.
-- **Direct Terminal Run Command**: Generates ready-to-paste `docker run -d -p <host>:<port>` (for web apps) or interactive `docker run -rm -it` (for CLI apps) commands with a one-click copy button.
-- **In-App Container & Image Teardown**: Includes a one-click button to stop running containers and purge the Docker image directly from the browser to reclaim disk space.
-- **Real-Time Streaming Terminal**: Clean, dark-mode terminal log streaming (polling every 2 seconds) showing Git cloning, layer-by-layer Docker builds, and verification diagnostics.
-
----
-
-## 🏛️ Architecture Flow
+## How it works
 
 ```
-User enters GitHub URL (https://github.com/owner/repo)
-   │
-   ▼
-1. Scanner & Git Clone
-   ├── Strict URL validation
-   ├── Shallow clone (--depth 1, max 300MB)
-   └── Stack detection (manifests & entry point heuristic)
-   │
-   ▼
-2. Context Aggregation
-   ├── File tree (max depth 3, max 150 entries)
-   └── Key manifests & entry points (README, requirements, package.json, main files)
-   │
-   ▼
-3. Autonomous Build & Self-Healing Loop (Max 3 attempts)
-   ├── Groq LLM generates Dockerfile (JSON mode, timeout protected)
-   ├── Streamed `docker build` via docker-py
-   ├── On Failure ──▶ Extract last 40 lines of error ──▶ Groq fixes Dockerfile ──▶ Retry
-   └── On Success ──▶ Proceed to verification
-   │
-   ▼
-4. Verification & Diagnostics
-   ├── Detached Container Smoke Test (6 seconds runtime inspection)
-   ├── Trivy Vulnerability Scan (Critical & High CVEs)
-   └── Calculate Image Size (MB) and total build seconds
-   │
-   ▼
-5. Live React Dashboard
-   ├── Status & attempt history badges (Building... / Succeeded / Failed)
-   ├── Generated Dockerfile with Copy button
-   ├── Direct Docker terminal command
-   └── One-Click Container & Image cleanup
+POST /api/jobs {repo_url}
+   |
+   v
+1. Validate URL (https://github.com/<owner>/<repo> only), create Job row, start a background thread
+2. git clone --depth 1 into workspace/<job id>/repo   (60 s timeout, 300 MB limit)
+3. Detect stack; rename any existing Dockerfile to Dockerfile.original
+4. Build LLM context: file tree (depth 3, 150 entries) + manifests, README and
+   entry files (3,000 chars each, 12,000 chars total)
+5. Loop, max 3 attempts:
+      attempt 1  -> LLM generates a Dockerfile
+      attempt 2+ -> LLM fixes the previous Dockerfile using the build error tail
+      docker build via docker-py (10 min timeout), log lines streamed into the Job row
+6. On success: image size, smoke test, Trivy scan
+7. Workspace directory is deleted; the image stays until removed from the dashboard
 ```
 
----
+Jobs and attempts are stored in SQLite. The frontend polls `GET /api/jobs/{id}` every 2 seconds to show progress. Images are tagged `reposhipp/<job id>`.
 
-## 🛠️ Tech Stack
+## Tech stack
 
 | Layer | Technologies |
 |---|---|
-| **Backend** | Python 3.11+, FastAPI, SQLAlchemy 2.x, SQLite, Pydantic v2, pydantic-settings, docker-py |
-| **Agent / LLM** | Groq SDK (supports `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `qwen3.8-27b`) |
-| **Frontend** | React 18, Vite, Plain Modern CSS, Custom SVG Icons (Zero external UI libraries) |
-| **Testing** | Pytest, unittest.mock (19 tests covering URL validation, stack detection, LLM generation, self-healing retries) |
-| **Security** | Aqua Security Trivy |
+| Backend | Python, FastAPI, SQLAlchemy 2, SQLite, Pydantic v2 / pydantic-settings, docker-py (Docker SDK for Python) |
+| LLM | Groq SDK, default model `openai/gpt-oss-120b` (configurable) |
+| Frontend | React 18, Vite, plain CSS, no UI library |
+| Tests | pytest with mocked LLM and builder |
+| Scanner | Trivy (optional, host binary) |
 
----
+## Project structure
 
-## 📋 Prerequisites
+```
+backend/
+  app/
+    main.py            FastAPI app, table creation, stale-job recovery on startup
+    routes.py          /api endpoints
+    config.py          settings (env / backend/.env)
+    db.py, models.py, schemas.py
+    agent/
+      scanner.py       URL validation, clone, stack detection, LLM context
+      llm.py           Groq calls, JSON parsing, Dockerfile validation
+      builder.py       docker build with streamed logs
+      checks.py        smoke test, Trivy scan
+      pipeline.py      orchestrates one job end to end
+  tests/               scanner, LLM and pipeline tests
+  requirements.txt
+  .env.example
+frontend/
+  src/App.jsx          the whole dashboard
+  src/App.css, index.css, main.jsx
+```
 
-Before running RepoShip, ensure your machine has:
-1. **Docker Desktop** installed and actively running.
-2. **Python 3.10+** (tested on 3.11 – 3.14).
-3. **Node.js 18+** and `npm`.
-4. **Git** installed and available in PATH.
-5. **Groq API Key**: Free API key from [console.groq.com](https://console.groq.com).
-6. *(Optional)* **Trivy** for container vulnerability scans (`winget install AquaSecurity.Trivy` on Windows, or `brew install trivy` on macOS).
+## Running it
 
----
+Prerequisites: Docker running locally, Python 3.10+, Node.js 18+, Git on PATH, a Groq API key. Trivy is optional.
 
-## ⚡ Quickstart
+### Backend
 
-### 1. Clone the Repository
 ```bash
 git clone https://github.com/Naman-r2/RepoShip.git
-cd RepoShip
-```
+cd RepoShip/backend
 
-### 2. Backend Setup
-```bash
-cd backend
-
-# Create virtual environment
 python -m venv venv
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
+# macOS / Linux:      source venv/bin/activate
 
-# Activate virtual environment
-# Windows (PowerShell):
-.\venv\Scripts\Activate.ps1
-# macOS / Linux:
-source venv/bin/activate
-
-# Install requirements
 pip install -r requirements.txt
+cp .env.example .env        # then set GROQ_API_KEY in backend/.env
 
-# Configure environment
-cp .env.example .env
-```
-
-Open `backend/.env` and supply your Groq key:
-```env
-GROQ_API_KEY=gsk_your_groq_api_key_here
-GROQ_MODEL=openai/gpt-oss-120b
-PORT=8000
-HOST=0.0.0.0
-```
-
-Start the backend:
-```bash
 uvicorn app.main:app --reload --reload-dir app --port 8000
 ```
-- API Health: `http://localhost:8000/api/health`
-- Interactive Swagger API Docs: `http://localhost:8000/docs`
 
----
+Health check: `http://localhost:8000/api/health`. Swagger UI: `http://localhost:8000/docs`.
 
-### 3. Frontend Setup
-In a new terminal:
+### Frontend
+
 ```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start Vite dev server
 npm run dev
 ```
 
-Open **`http://localhost:5173`** in your browser.
+Open `http://localhost:5173`.
 
----
+### Tests
 
-## 🧪 Running Automated Tests
-
-RepoShip includes a full test suite that runs without requiring Docker or an active internet connection (mocked LLM and builder):
+The tests mock the LLM and the Docker build, so they need neither Docker nor network access.
 
 ```bash
-# From the project root
-.\backend\venv\Scripts\python.exe -m pytest backend/tests -v
+cd backend
+python -m pytest tests -v
 ```
 
-All 19 unit & integration tests verify:
-- URL regex parsing (valid GitHub vs. invalid URLs)
-- Multi-stack detection (Python, Node, Go, Rust, generic fallbacks)
-- LLM prompt building, JSON parsing, fence stripping, and missing `FROM` validation
-- Groq timeout handling & exponential backoff retries
-- Multi-attempt self-healing build retry loops (fails twice, repairs and passes on attempt 3)
+## Environment variables
 
----
+Backend, read from the environment or `backend/.env`:
 
-## 📖 API Reference
+| Variable | Required | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | yes | Groq API key |
+| `GROQ_MODEL` | no | Groq chat model; must support JSON response format. Default `openai/gpt-oss-120b` |
+| `DATABASE_URL` | no | SQLAlchemy URL. Default: SQLite file `backend/repoship.db` |
+| `WORKSPACE_DIR` | no | Where repos are cloned. Default: `workspace/` in the project root |
+| `CORS_ORIGINS` | no | JSON list of allowed origins. Default: the Vite dev server on port 5173 |
+
+`.env.example` also lists `PORT` and `HOST`; the application does not read them. Set host and port on the `uvicorn` command line.
+
+Frontend:
+
+| Variable | Purpose |
+|---|---|
+| `VITE_API_URL` | Backend base URL. Default `http://localhost:8000` |
+
+## API
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/health` | Health check endpoint |
-| `POST` | `/api/jobs` | Queue a new containerization job (`{"repo_url": "..."}`) |
-| `GET` | `/api/jobs` | List recent jobs (newest first) |
-| `GET` | `/api/jobs/{id}` | Get full job details, attempts timeline, and logs |
-| `DELETE` | `/api/jobs/{id}/container` | Stop running containers & delete Docker image for a job |
+| `GET` | `/api/health` | Health check |
+| `POST` | `/api/jobs` | Start a job. Body: `{"repo_url": "https://github.com/owner/repo"}` |
+| `GET` | `/api/jobs` | 50 most recent jobs, newest first |
+| `GET` | `/api/jobs/{id}` | One job with its attempts and log |
+| `DELETE` | `/api/jobs/{id}/container` | Stop and remove the job's containers and delete its image |
 
----
+## Limitations
 
-## 💡 Real-World Self-Healing Example
-
-When containerizing a repository like `Student-record-manager`:
-1. **Attempt 1:** The LLM initially chooses `python:3.11-slim` and runs `pip install -r requirements.txt`. Build fails because `psycopg2` requires native PostgreSQL headers (`gcc`, `libpq-dev`).
-2. **Attempt 2:** RepoShip captures the compilation failure tail, passes it back to Groq, which diagnoses the missing dependencies and writes an updated Dockerfile adding `gcc` and `libpq-dev`.
-3. **Attempt 3:** The LLM refines the image to purge build tools after `pip install`, keeps the image slim, and sets a non-root user. The build succeeds, passes smoke test, and runs a Trivy scan.
-
----
-
-## 📜 License
-
-MIT License. Built for autonomous developer workflows.
+- **It builds and runs untrusted code.** `docker build` and the smoke test execute whatever the target repository contains, on your Docker daemon. The API has no authentication. Run it locally, against repositories you trust.
+- Only public `https://github.com/<owner>/<repo>` URLs are accepted. No branch, subdirectory or private-repo support.
+- A successful build means the image built, not that the app works. The smoke test only checks whether the container stays up for 6 seconds; it does not send requests to it.
+- Each job runs in its own thread inside the API process. There is no queue or concurrency limit, and a job that is running when the backend restarts is marked failed.
+- The log view is polling, not a stream.
+- Built images accumulate on the host until removed with the dashboard's cleanup button or `docker rmi`.

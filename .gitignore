@@ -45,3 +45,7 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Logs
+*.log
+npm-debug.log*
